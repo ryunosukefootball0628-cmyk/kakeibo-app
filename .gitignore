@@ -4,3 +4,5 @@ dist/
 .DS_Store
 # Firebase エミュレーターのログ
 *-debug.log
+# 個人用のプロジェクトへ公開するときに作る設定とビルド結果 (npm run deploy:personal)
+.personal/
