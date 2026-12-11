@@ -94,6 +94,8 @@ npm run dev:emulator
 npm run test:rules
 ```
 
+AI エージェント用のサーバー（[muse-connector/](muse-connector/)）のテストは `npm run test:muse` で実行します。エミュレーターは使いません。
+
 ### 公開
 
 アプリは Firebase Hosting（`https://kakeibo-pocket.web.app/`）で配信します。Google ログインの中継ページと同じドメインに置かないと、スマホでログインに失敗するためです。以前のアドレス（`https://kakeibo-app-ea14f.firebaseapp.com/`）で開いた場合は、自動で今のアドレスへ移ります。
@@ -180,6 +182,50 @@ GitHub Pages（以前の配信先）には、移転案内のページ（[moved/i
 5. 個人用のアプリに自分のアカウントでログインし、元のアプリで書き出した JSON を「アカウント・データ」→「インポート」で取り込む。「使う機能」の設定は JSON に含まれないので、選び直す
 
 公開せずに、ビルドと設定ファイルの生成だけを確かめるときは `npm run build:personal` を使います（`.personal/` に作られ、Git には含まれません）。
+
+### AI エージェント（Muse など）から個人用の記録を読めるようにする
+
+個人用のプロジェクトの記録を AI エージェントから読むための MCP サーバー（[muse-connector/](muse-connector/)）を、Cloudflare Workers で動かせます。ツールは記録を読むだけで、追加・変更・削除はできません。つなぐのは個人用のプロジェクトだけで、本番のプロジェクト（ほかの利用者の記録）にはつなぎません。
+
+1. Cloudflare のアカウントを作り、ログインしてサーバーを公開する。最初の公開で `workers.dev` のサブドメインが決まる。表示されるアドレスの末尾に `/mcp` を付けたものが、サーバーのアドレスになる
+
+   ```bash
+   npx -y wrangler@4.173.0 login
+   npm run muse:deploy
+   ```
+
+2. 合言葉（Bearer トークン）を作って登録する。合言葉は `muse-connector/.muse-token.local` に保存される（Git には含まれない）。登録するまで、サーバーはすべての要求を断る
+
+   ```bash
+   npm run muse:token
+   ```
+
+3. 個人用のプロジェクトを読むためのサービスアカウントを作る。[Google Cloud コンソールの「サービス アカウント」](https://console.cloud.google.com/iam-admin/serviceaccounts)で個人用のプロジェクトを選び、次の操作をする
+   1. 「サービス アカウントを作成」で名前（例: `muse-reader`）を付ける。ロールは「Cloud Datastore 閲覧者」（`roles/datastore.viewer`）だけにする。サービスアカウントにはデータベースのルールが効かないので、書き込みや管理のロールは付けない
+   2. 作ったアカウントの「キー」タブで、JSON 形式の鍵を新しく作ってダウンロードする
+
+4. 鍵を登録する。登録の前に、次のことを確かめる。どれかが違うと登録しない（[scripts/muse-firestore.mjs](scripts/muse-firestore.mjs)）
+   - 個人用のプロジェクトの鍵である
+   - 記録を読める
+   - 書き込めない
+
+   登録したら、ダウンロードした鍵のファイルは削除する。鍵を登録するまでは、サーバーは試験用の架空のデータを返す
+
+   ```bash
+   npm run muse:firestore -- <ダウンロードした鍵のファイル>
+   ```
+
+5. AI エージェントに、サーバーのアドレスと合言葉を登録する
+   - Muse の場合は、チャットでカスタムコネクターを作るよう頼む。例:「家計簿の MCP サーバーにつなぐカスタムコネクターを作ってください。URL は `https://…/mcp`、通信は Streamable HTTP、認証は Bearer トークンです。トークンはチャットに書かないので、安全な入力欄で聞いてください」
+   - 合言葉はチャットに貼らず、専用の入力欄に入れる
+
+漏れたときや、使うのをやめるときの対処は次のとおりです。
+
+- **合言葉が漏れたとき**：`npm run muse:token` で作り直す。前の合言葉は使えなくなるので、AI エージェントにも新しい合言葉を登録し直す
+- **鍵が漏れたとき**：サービスアカウントの「キー」タブでその鍵を削除する。新しく作った鍵を `npm run muse:firestore` で登録し直す
+- **使うのをやめるとき**：Cloudflare のダッシュボードで Worker（`kakeibo-muse`）を削除し、サービスアカウントも削除する
+
+手元で試すときは、`muse-connector/.dev.vars` に `MCP_TOKEN=<32 文字以上の合言葉>` を書いてから `npm run muse:dev` を実行します。アドレスは `http://localhost:8787/mcp` で、鍵を書かなければ架空のデータを返します。テストは `npm run test:muse` で実行します。
 
 設計の詳細は [docs/DESIGN.md](docs/DESIGN.md) を参照してください。
 

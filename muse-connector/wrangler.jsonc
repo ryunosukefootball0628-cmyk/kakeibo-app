@@ -1,0 +1,15 @@
+// AI エージェント (Muse など) が家計簿を読むための MCP サーバー (Cloudflare Workers) の設定。
+// 手元で動かす: npm run muse:dev / 公開: npm run muse:deploy
+{
+  "name": "kakeibo-muse",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  // https://kakeibo-muse.<アカウントのサブドメイン>.workers.dev で公開する。
+  // 版ごとの確認用アドレス (プレビュー URL) は作らない
+  "workers_dev": true,
+  "preview_urls": false,
+  // 記録の中身がログとして保存されないよう、Workers Logs は使わない
+  "observability": { "enabled": false },
+  // wrangler の利用状況を Cloudflare に送らない
+  "send_metrics": false
+}

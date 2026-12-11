@@ -29,6 +29,15 @@
       "port": 5173
     },
     {
+      "name": "muse-connector-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "muse:dev"
+      ],
+      "port": 8787
+    },
+    {
       "name": "kakeibo-preview",
       "runtimeExecutable": "npm",
       "runtimeArgs": [

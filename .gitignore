@@ -6,3 +6,6 @@ dist/
 *-debug.log
 # 個人用のプロジェクトへ公開するときに作る設定とビルド結果 (npm run deploy:personal)
 .personal/
+# Muse 用のサーバー (muse-connector) を手元で動かすときの合言葉と、wrangler の作業用フォルダ
+.dev.vars*
+.wrangler/

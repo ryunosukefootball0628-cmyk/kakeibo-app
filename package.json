@@ -13,7 +13,12 @@
     "typecheck": "tsc --noEmit",
     "test:rules": "npx -y firebase-tools@15.34.0 emulators:exec --only firestore --project demo-kakeibo \"node --test --test-concurrency=1 tests/firestore.rules.test.mjs tests/firestore.personal-rules.test.mjs\"",
     "build:personal": "node scripts/prepare-personal.mjs",
-    "deploy:personal": "node scripts/prepare-personal.mjs --deploy firebase-tools@15.34.0"
+    "deploy:personal": "node scripts/prepare-personal.mjs --deploy firebase-tools@15.34.0",
+    "test:muse": "node --test tests/muse-connector.test.mjs",
+    "muse:dev": "npx -y wrangler@4.173.0 dev --config muse-connector/wrangler.jsonc",
+    "muse:deploy": "npx -y wrangler@4.173.0 deploy --config muse-connector/wrangler.jsonc",
+    "muse:token": "node scripts/muse-token.mjs wrangler@4.173.0",
+    "muse:firestore": "node scripts/muse-firestore.mjs wrangler@4.173.0"
   },
   "dependencies": {
     "firebase": "^12.19.0",
