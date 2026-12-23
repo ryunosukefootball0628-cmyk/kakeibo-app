@@ -1,0 +1,23 @@
+// だれでも使える一般用の MCP サーバー (src/general/) の設定。個人用のサーバー (wrangler.jsonc) とは別の Worker。
+// 手元で動かす: npm run ai:dev / 公開: npm run ai:deploy (初めてのときの手順は README)
+{
+  "name": "kakeibo-ai",
+  "main": "src/general/index.js",
+  "compatibility_date": "2026-11-01",
+  // https://kakeibo-ai.<アカウントのサブドメイン>.workers.dev で公開する。
+  // 版ごとの確認用アドレス (プレビュー URL) は作らない
+  "workers_dev": true,
+  "preview_urls": false,
+  // 記録の中身がログとして保存されないよう、Workers Logs は使わない
+  "observability": { "enabled": false },
+  // wrangler の利用状況を Cloudflare に送らない
+  "send_metrics": false,
+  // 秘密の値は置かない。アプリに配信している API キーだけは、ほかの設定値と同じくリポジトリには書かず、
+  // secret として登録する (FIREBASE_API_KEY)
+  "vars": {
+    "FIREBASE_PROJECT_ID": "kakeibo-app-ea14f",
+    // 「AI 連携」画面から呼んでよいアプリのアドレス (カンマ区切り)
+    "APP_ORIGINS": "https://kakeibo-pocket.web.app"
+  },
+  "d1_databases": [{ "binding": "DB", "database_name": "kakeibo-ai", "migrations_dir": "migrations" }]
+}

@@ -16,6 +16,7 @@ import {
   type WriteBatch,
 } from 'firebase/firestore';
 import { deleteUser } from 'firebase/auth';
+import { removeAllAiConnections } from '../aiConnector';
 import { isRecentlySignedIn } from '../auth/session';
 import { auth, firestore } from '../firebase';
 import type { FeatureId } from '../optionalFeatures';
@@ -513,6 +514,9 @@ export async function deleteAccount(): Promise<void> {
   if (!(await isRecentlySignedIn(user))) {
     throw new Error('本人確認から時間が経ちました。もう一度「本人確認して削除」からやり直してください。');
   }
+
+  // つながらなくても、アカウントは消せるようにする。残ったつながりは、アカウントが無くなると使えない
+  await removeAllAiConnections(user).catch(console.error);
 
   const current = await fetchEverything();
   await commitAll([

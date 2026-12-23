@@ -779,6 +779,34 @@ tbody.sorting tr.dragging {
   margin: 0.75rem 0;
 }
 
+/* 値と、それをコピーするボタン */
+.copy-field {
+  margin: 0.75rem 0 1.25rem;
+}
+
+.copy-field code {
+  display: block;
+  margin: 0.25rem 0 0.5rem;
+  padding: 0.55rem 0.7rem;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.plain-notes {
+  margin: 0;
+  padding-left: 1.2rem;
+  font-size: 0.9rem;
+}
+
+.plain-notes li + li {
+  margin-top: 0.4rem;
+}
+
 .choice-group {
   border: 1px solid var(--border);
   border-radius: 8px;

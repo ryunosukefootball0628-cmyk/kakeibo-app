@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { Route, Routes } from 'react-router-dom';
+import { isAiConnectorAvailable } from './aiConnector';
 import { completeRedirect, UserProvider, useAuthState } from './auth/session';
 import FeatureGate from './components/FeatureGate';
 import Layout from './components/Layout';
@@ -14,6 +15,7 @@ import CalendarReportPage from './features/reports/CalendarReportPage';
 import CategoryReportPage from './features/reports/CategoryReportPage';
 import PaymentMethodReportPage from './features/reports/PaymentMethodReportPage';
 import SalaryPage from './features/salary/SalaryPage';
+import AiConnectPage from './features/settings/AiConnectPage';
 import CategoriesPage from './features/settings/CategoriesPage';
 import DataPage from './features/settings/DataPage';
 import FeaturesPage from './features/settings/FeaturesPage';
@@ -89,6 +91,7 @@ function AuthGate() {
               element={<PaymentMethodsPage />}
             />
             <Route path="/settings/features" element={<FeaturesPage />} />
+            {isAiConnectorAvailable && <Route path="/settings/ai" element={<AiConnectPage />} />}
             <Route path="/settings/data" element={<DataPage />} />
             <Route path="*" element={<p>ページが見つかりません。</p>} />
           </Route>

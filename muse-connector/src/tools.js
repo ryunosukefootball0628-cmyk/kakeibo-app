@@ -1,14 +1,15 @@
 // AI エージェントに見せるツール。記録を読むツールと、書き込める source のときだけ出す、追加・訂正のツールがある。
 // 元に戻せない削除のツールは置かない。
 //
-// 記録は source (個人用の家計簿の firestore.js か、試験用の架空のデータの sample-data.js) から受け取る。
+// 記録は source (家計簿の records.js か、試験用の架空のデータの sample-data.js) から受け取る。
 // source は getTransactions(最初の月, 最後の月) で、その期間の記録を次の形の配列で返す:
 //   { id: 記録の ID (訂正するときに使う。架空のデータには無い),
 //     date: 'YYYY-MM-DD', type: 'income' | 'expense', amount: 円 (整数),
 //     category: カテゴリ名, paymentMethod: 支払い方法名, memo: メモ (無ければ '') }
 // 3 つ目の引数に { amountsOnly: true } を渡したときは、date・type・amount だけでよい。
-// 書き込める source は writer を持つ (firestore.js の「書き込み」の節)。サービスアカウントにはデータベースの
-// ルールが効かないので、書き込む値はここで firestore.rules の isTransaction とアプリの入力画面と同じように確かめる
+// 書き込める source は writer を持つ (records.js の「書き込み」の節)。個人用のサーバーが使うサービスアカウントには
+// データベースのルールが効かないので、書き込む値はここで firestore.rules の isTransaction とアプリの入力画面と同じように
+// 確かめる。ルールが効く一般用のサーバーでも、AI が直せるよう、断られる前にここで理由を伝える
 import { ToolError, ToolInputError } from './mcp.js';
 import { addMonths, currentMonthJst, isRealDate, todayJst } from './months.js';
 
@@ -231,16 +232,14 @@ export function createTools(source, { now = () => new Date() } = {}) {
       },
     },
   ];
-  return source.writer ? [...readTools, ...createWriteTools(source, now)] : readTools;
+  return source.writer ? [...readTools, ...createWriteTools(source.writer, now)] : readTools;
 }
 
 const dateProperty = (description) => ({ type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description });
 const amountProperty = (description) => ({ type: 'integer', minimum: 1, maximum: MAX_AMOUNT, description });
 
 /** 記録を追加・訂正するツールと、そのために選べる名前を調べるツール */
-function createWriteTools(source, now) {
-  const { writer } = source;
-
+function createWriteTools(writer, now) {
   return [
     {
       name: 'list_entry_options',
@@ -300,10 +299,8 @@ function createWriteTools(source, now) {
 
         // 応答が届かずに送り直されたときなどに、同じ記録が二重に付かないようにする
         if (allowDuplicate !== true) {
-          const month = date.slice(0, 7);
-          const same = (await source.getTransactions(month, month)).find(
+          const same = (await writer.getTransactionsOn(date)).find(
             (t) =>
-              t.date === date &&
               t.type === type &&
               t.amount === amount &&
               t.category === category.name &&

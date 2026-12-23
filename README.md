@@ -17,6 +17,7 @@ LINE などのアプリ内で開いた画面では Google のログインが使�
 - **電波がなくても入力できます。** 端末内に一時保存され、つながったときに自動で送信されます
 - **ログアウトすると、端末内のコピーは削除されます。** クラウドの記録はそのまま残り、再ログインすると戻ります
 - 「アカウント・データ」画面から、JSON への書き出し・取り込み、アカウントと全データの削除ができます
+- **「AI 連携」でつないだときだけ、記録が AI に渡ります。** つないだ AI（Claude や Muse など）には、聞いた内容に応じて取引の日付・金額・カテゴリ・支払い方法・メモが送られます。つながなければ、AI には何も送られません
 
 ### 以前のアドレスを使っていた方へ
 
@@ -37,6 +38,7 @@ LINE などのアプリ内で開いた画面では Google のログインが使�
 | シフト・給与 | 勤務先と時給を登録してシフトを記録し、給料の見込み（深夜・残業手当、交通費を含む）を確認。振り込まれた額を収入として記録 |
 | 定期支出・サブスク | 毎月／毎年の固定費を登録。発生月に確認して記録（二重登録を防ぐため自動登録はしません） |
 | 使う機能 | シフト・給与や口座残高など、使わない機能をオフにしてメニューやダッシュボードから隠せる（記録は消えません） |
+| AI 連携 | Claude（Duet を含む）や Muse などの AI から、自分の家計簿の記録を読んだり、取引を追加・訂正したりできる。読み取りだけにもでき、いつでも解除できる |
 | 同期 | Google アカウントでログインし、端末間で記録を同期。オフラインでも入力可能 |
 | アカウント・データ | ログアウト、JSON のエクスポート／インポート、初期化、アカウントの削除 |
 
@@ -94,7 +96,7 @@ npm run dev:emulator
 npm run test:rules
 ```
 
-AI エージェント用のサーバー（[muse-connector/](muse-connector/)）のテストは `npm run test:muse` で実行します。エミュレーターは使いません。サーバーが書き込む記録がルールに合う形かどうかは、`npm run test:rules` で一緒に検証します。
+AI エージェント用のサーバー（[muse-connector/](muse-connector/)。一般用と個人用）のテストは `npm run test:muse` で実行します。エミュレーターは使いません。サーバーが書き込む記録がルールに合う形かどうかと、一般用のサーバーがほかの人の記録に届かないことは、`npm run test:rules` で一緒に検証します。
 
 ### 公開
 
@@ -166,6 +168,54 @@ GitHub Pages（以前の配信先）には、移転案内のページ（[moved/i
 
 別のアカウントで繰り返される場合は、Firebase App Check の導入を検討してください。今は採用していません。理由と、見直すときの条件は [docs/DESIGN.md](docs/DESIGN.md) の「セキュリティ方針」に書いています。
 
+### AI 連携のサーバーを公開する（任意）
+
+アプリの「AI 連携」画面から、利用者がそれぞれ自分の家計簿を Claude や Muse などの AI とつなげられるようにする、一般用の MCP サーバー（[muse-connector/src/general/](muse-connector/src/general/)）です。Cloudflare Workers と D1 の無料枠で動きます。公開しなければ、アプリに「AI 連携」は出ません。
+
+このサーバーは、だれの記録でも読める管理者の鍵（サービスアカウント）を持ちません。つないだ本人の権限で Firestore を読み書きするので、ほかの人の記録にはデータベースのルールで届きません。詳しくは [docs/DESIGN.md](docs/DESIGN.md) の「AI 連携」に書いています。
+
+1. 自分のプロジェクトで動かす場合は、[muse-connector/wrangler.general.jsonc](muse-connector/wrangler.general.jsonc) の `FIREBASE_PROJECT_ID` と `APP_ORIGINS`（アプリのアドレス）を書き換える
+2. Cloudflare にログインし、サーバーを公開する。データベース（D1）も一緒に作られ、その ID が `wrangler.general.jsonc` に書き足される（秘密の値ではないので、コミットしておく）
+
+   ```bash
+   npx -y wrangler@4.173.0 login
+   npm run ai:deploy
+   ```
+
+3. データベースにテーブルを作る。[muse-connector/migrations/](muse-connector/migrations/) にファイルを足したときも、同じコマンドで反映する
+
+   ```bash
+   npm run ai:migrate
+   ```
+
+4. アプリと同じ API キー（`firebaseConfig.apiKey`）を登録する。入力を求められたら貼り付ける。登録するまで、サーバーはすべての要求を断る
+
+   ```bash
+   npm run ai:api-key
+   ```
+
+5. GitHub のリポジトリの Settings →「Secrets and variables」→「Actions」→「Variables」に、`AI_CONNECTOR_URL` という名前で、公開したときに表示されたアドレス（`https://kakeibo-ai.<サブドメイン>.workers.dev`。末尾の `/mcp` は付けない）を登録する。次にアプリを公開したときから、「AI 連携」が出る
+
+サーバーのコードを直したときは、`npm run ai:deploy` で公開し直します（GitHub Actions からは公開されません）。
+
+手元で試すときは、次の 3 つを別々のターミナルで動かします。エミュレーターだけを使い、本番にはつながりません。
+
+```bash
+npm run emulators
+```
+
+```bash
+npm run ai:dev
+```
+
+```bash
+npm run dev:emulator
+```
+
+- **すぐに止めたいとき**：Cloudflare のダッシュボードで Worker（`kakeibo-ai`）を無効にするか削除する。アプリはそのまま使える。`AI_CONNECTOR_URL` を消してアプリを公開し直すと、画面からも消える
+- **利用者の合言葉が漏れたとき**：本人が「AI 連携」画面でそのつながりを解除する。解除した合言葉は、すぐに使えなくなる
+- **使いすぎへの備え**：Firestore の無料枠は全員で分け合うので、AI から読み書きできる件数に 1 人 1 日の上限を付けている（[limits.js](muse-connector/src/general/limits.js)）
+
 ### 個人用のプロジェクトにも公開する
 
 同じアプリを、自分のアカウントだけで使う別の Firebase プロジェクトにも公開できます。外部のサービスとつなぐときなど、ほかの利用者のデータと切り離しておきたい場合に使います。GitHub Actions からは公開されないので、アプリを直したら手元で公開し直してください。
@@ -185,7 +235,7 @@ GitHub Pages（以前の配信先）には、移転案内のページ（[moved/i
 
 ### AI エージェント（Muse など）から個人用の記録を読み書きできるようにする
 
-個人用のプロジェクトの記録を AI エージェントから使うための MCP サーバー（[muse-connector/](muse-connector/)）を、Cloudflare Workers で動かせます。はじめは記録を読むだけで、書き込み用の鍵を別に登録すると、取引の追加と訂正もできるようになります。削除はできません。つなぐのは個人用のプロジェクトだけで、本番のプロジェクト（ほかの利用者の記録）にはつなぎません。
+個人用のプロジェクトの記録を AI エージェントから使うための MCP サーバー（[muse-connector/](muse-connector/)）を、Cloudflare Workers で動かせます。はじめは記録を読むだけで、書き込み用の鍵を別に登録すると、取引の追加と訂正もできるようになります。削除はできません。このサーバーはルールの効かないサービスアカウントの鍵を使うので、つなぐのは個人用のプロジェクトだけにします。ほかの利用者の記録がある本番のプロジェクトには、上の「AI 連携のサーバー」を使います。
 
 1. Cloudflare のアカウントを作り、ログインしてサーバーを公開する。最初の公開で `workers.dev` のサブドメインが決まる。表示されるアドレスの末尾に `/mcp` を付けたものが、サーバーのアドレスになる
 
@@ -258,7 +308,7 @@ npx -y wrangler@4.173.0 secret delete FIREBASE_WRITER_SERVICE_ACCOUNT --config m
 
 React 18 / TypeScript / Vite / Firebase（Authentication・Cloud Firestore）/ Recharts / React Router
 
-静的サイトとして Firebase Hosting で配信し、データの保存とログインにも Firebase を使います。Content Security Policy で通信先を Firebase の API だけに限定しており、依存パッケージに不正なコードが混入しても他の宛先へデータを送れないようにしています。
+静的サイトとして Firebase Hosting で配信し、データの保存とログインにも Firebase を使います。AI 連携のサーバーだけは Cloudflare Workers と D1 で動きます。Content Security Policy で通信先を Firebase の API と AI 連携のサーバーだけに限定しており、依存パッケージに不正なコードが混入しても他の宛先へデータを送れないようにしています。
 
 ## ライセンス
 

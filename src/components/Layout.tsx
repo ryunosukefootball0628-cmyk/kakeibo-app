@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
+import { isAiConnectorAvailable } from '../aiConnector';
 import { useFeatures } from '../hooks/useFeatures';
 import type { FeatureId } from '../optionalFeatures';
 import SyncStatus from './SyncStatus';
@@ -48,6 +49,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { to: '/settings/categories', label: 'カテゴリ設定' },
       { to: '/settings/payment-methods', label: '支払い方法設定' },
       { to: '/settings/features', label: '使う機能' },
+      ...(isAiConnectorAvailable ? [{ to: '/settings/ai', label: 'AI 連携' }] : []),
       { to: '/settings/data', label: 'アカウント・データ' },
     ],
   },

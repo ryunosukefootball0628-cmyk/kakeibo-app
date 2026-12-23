@@ -1,3 +1,5 @@
+import { isAiConnectorAvailable } from './aiConnector';
+
 /**
  * アプリの更新のお知らせ。ログイン後、まだ見ていないものをポップアップで表示する
  * (src/components/UpdateNotice.tsx)。
@@ -16,7 +18,19 @@ export interface UpdateNote {
   items: string[];
 }
 
+/** AI 連携のサーバーが無いアプリ (個人用など) では、使えない機能を知らせない */
+const AI_CONNECTOR_NOTES: UpdateNote[] = [
+  {
+    id: 9,
+    date: '2026-12-23',
+    items: [
+      'メニューの「管理」に「AI 連携」を追加しました。Claude（Duet を含む）や Muse などの AI とつなぐと、「先月の食費はいくら?」と聞いたり、「ランチ 800 円を現金で記録して」と頼んだりできます。つなぐかどうかは自分で選べ、いつでも解除できます。',
+    ],
+  },
+];
+
 export const UPDATE_NOTES: UpdateNote[] = [
+  ...(isAiConnectorAvailable ? AI_CONNECTOR_NOTES : []),
   {
     id: 8,
     date: '2026-10-29',

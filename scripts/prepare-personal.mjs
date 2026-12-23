@@ -122,6 +122,8 @@ const buildEnv = {
   VITE_FIREBASE_APP_ID: env.VITE_FIREBASE_APP_ID,
 };
 delete buildEnv.VITE_FIREBASE_EMULATORS;
+// 一般用の AI 連携のサーバーは本番のプロジェクト専用。消すと .env.local の値が読まれるので、空にして止める
+buildEnv.VITE_AI_CONNECTOR_URL = '';
 
 function run(label, args) {
   console.log(`\n[個人用] ${label}`);

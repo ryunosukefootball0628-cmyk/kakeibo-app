@@ -38,6 +38,15 @@
       "port": 8787
     },
     {
+      "name": "ai-connector-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "ai:dev"
+      ],
+      "port": 8788
+    },
+    {
       "name": "kakeibo-preview",
       "runtimeExecutable": "npm",
       "runtimeArgs": [

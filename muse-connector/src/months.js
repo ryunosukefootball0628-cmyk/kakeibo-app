@@ -19,6 +19,13 @@ export function isRealDate(value) {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+/** YYYY-MM-DD を n 日ずらす (n は負でもよい) */
+export function addDays(date, n) {
+  const shifted = new Date(`${date}T00:00:00Z`);
+  shifted.setUTCDate(shifted.getUTCDate() + n);
+  return shifted.toISOString().slice(0, 10);
+}
+
 /** YYYY-MM を n か月ずらす (n は負でもよい) */
 export function addMonths(month, n) {
   const [year, monthNumber] = month.split('-').map(Number);
