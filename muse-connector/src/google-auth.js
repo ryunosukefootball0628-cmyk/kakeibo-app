@@ -1,11 +1,13 @@
 // サービスアカウントの鍵で Google の API を呼ぶためのアクセストークンを得る (OAuth 2.0 の JWT ベアラー)。
-// 鍵は Cloudflare の secret (FIREBASE_SERVICE_ACCOUNT) に登録する (scripts/muse-firestore.mjs)。
+// 鍵は Cloudflare の secret に登録する (scripts/muse-firestore.mjs)。読むための鍵は FIREBASE_SERVICE_ACCOUNT、
+// 書き込むための鍵は FIREBASE_WRITER_SERVICE_ACCOUNT で、エラーにはどちらの設定かを添える。
 import { ToolError } from './mcp.js';
 
 // 鍵の JSON にある token_uri は使わない (書き換えられた鍵で、署名を別の宛先へ送らないため)
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
-/** Firestore を読むのに要る範囲。実際に何ができるかは、サービスアカウントのロールで決まる */
+/** Firestore を使うのに要る範囲。実際に何ができるかは、サービスアカウントのロールで決まる */
 export const DATASTORE_SCOPE = 'https://www.googleapis.com/auth/datastore';
+const DEFAULT_SETTING = 'FIREBASE_SERVICE_ACCOUNT';
 const LIFETIME_SECONDS = 3600;
 const REFRESH_MARGIN_MS = 60 * 1000;
 
@@ -27,12 +29,12 @@ function pemToBytes(pem) {
 }
 
 /** サービスアカウントの鍵 (ダウンロードした JSON の文字列) を読む */
-export function parseServiceAccount(json) {
+export function parseServiceAccount(json, setting = DEFAULT_SETTING) {
   let key;
   try {
     key = JSON.parse(String(json).replace(/^﻿/, ''));
   } catch {
-    throw new ToolError('サーバーの設定 FIREBASE_SERVICE_ACCOUNT が JSON として読めません');
+    throw new ToolError(`サーバーの設定 ${setting} が JSON として読めません`);
   }
   const valid =
     key?.type === 'service_account' &&
@@ -41,7 +43,7 @@ export function parseServiceAccount(json) {
     typeof key.client_email === 'string' &&
     typeof key.private_key === 'string' &&
     key.private_key.includes('PRIVATE KEY');
-  if (!valid) throw new ToolError('サーバーの設定 FIREBASE_SERVICE_ACCOUNT がサービスアカウントの鍵ではありません');
+  if (!valid) throw new ToolError(`サーバーの設定 ${setting} がサービスアカウントの鍵ではありません`);
   return {
     projectId: key.project_id,
     clientEmail: key.client_email,
@@ -53,11 +55,16 @@ export function parseServiceAccount(json) {
 /**
  * アクセストークンを返す関数を作る。トークンは期限の 1 分前まで使い回す。
  * @param {{ clientEmail: string, privateKey: string, privateKeyId?: string }} account
- * @param {{ fetch?: typeof fetch, now?: () => Date, scope?: string }} [options]
+ * @param {{ fetch?: typeof fetch, now?: () => Date, scope?: string, setting?: string }} [options]
  */
 export function createAccessTokenProvider(
   account,
-  { fetch = (...args) => globalThis.fetch(...args), now = () => new Date(), scope = DATASTORE_SCOPE } = {},
+  {
+    fetch = (...args) => globalThis.fetch(...args),
+    now = () => new Date(),
+    scope = DATASTORE_SCOPE,
+    setting = DEFAULT_SETTING,
+  } = {},
 ) {
   let cached;
   let signingKey;
@@ -75,7 +82,7 @@ export function createAccessTokenProvider(
         ['sign'],
       );
     } catch {
-      throw new ToolError('サーバーの設定 FIREBASE_SERVICE_ACCOUNT の秘密鍵を読めません');
+      throw new ToolError(`サーバーの設定 ${setting} の秘密鍵を読めません`);
     }
 
     const iat = Math.floor(nowMs / 1000);

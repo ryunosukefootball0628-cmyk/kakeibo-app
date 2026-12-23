@@ -1,4 +1,5 @@
-// muse-connector (AI エージェントが家計簿を読むための MCP サーバー) のテスト。npm run test:muse
+// muse-connector (AI エージェントが家計簿を読み書きするための MCP サーバー) のテスト。npm run test:muse
+// 書き込んだ記録がデータベースのルールに合うかは、エミュレーターを使う muse-connector-write.test.mjs で確かめる
 import assert from 'node:assert/strict';
 import { createVerify, generateKeyPairSync } from 'node:crypto';
 import { describe, test } from 'node:test';
@@ -104,7 +105,7 @@ describe('MCP のやり取り', () => {
     assert.deepEqual((await rpc('ping')).result, {});
   });
 
-  test('tools/list は読むだけのツールを返す', async () => {
+  test('書き込み用の鍵が無ければ、tools/list は読むだけのツールを返す', async () => {
     const { result } = await rpc('tools/list');
     assert.deepEqual(
       result.tools.map((tool) => tool.name),
@@ -266,6 +267,10 @@ const SERVICE_ACCOUNT = JSON.stringify({
   private_key: PRIVATE_KEY,
   client_email: 'reader@test-project.iam.gserviceaccount.com',
 });
+const WRITER_ACCOUNT = JSON.stringify({
+  ...JSON.parse(SERVICE_ACCOUNT),
+  client_email: 'writer@test-project.iam.gserviceaccount.com',
+});
 
 const str = (stringValue) => ({ stringValue });
 const int = (n) => ({ integerValue: String(n) });
@@ -288,19 +293,32 @@ const STORED = [
   { date: str('2026-11-30'), type: str('expense'), amount: int(500), categoryId: str('gone'), paymentMethodId: str('gone') },
   { date: str('2026-11-05'), type: str('transfer'), amount: int(100) },
   { date: str('2026-12-01'), type: str('expense'), amount: int(300), categoryId: str('c1'), paymentMethodId: str('p1') },
+  {
+    date: str('2026-12-10'),
+    type: str('expense'),
+    amount: int(4000),
+    categoryId: str('c1'),
+    paymentMethodId: str('p2'),
+    memo: str('外食'),
+    billingMonth: str('2027-02'),
+  },
 ];
+const STORED_AT = '2026-12-11T00:00:00.123456Z';
 
 /**
  * Google (トークンの発行と Firestore) の代わりに答える fetch。届いた要求を calls に残す。
  * 中で assert すると、作り物の fetch の誤りが「接続できない」エラーに紛れるので、確かめるのは後で行う
  */
-function fakeGoogle({ users = ['uid-1'], tokenStatus, firestoreStatus } = {}) {
+function fakeGoogle({ users = ['uid-1'], tokenStatus, firestoreStatus, onWrite } = {}) {
   const calls = [];
   async function fetch(url, init = {}) {
     calls.push({ url, init });
     if (url === TOKEN_URL) {
       if (tokenStatus) return jsonResponse({ error: 'invalid_grant', error_description: 'secret detail' }, tokenStatus);
-      return jsonResponse({ access_token: 'access-1', expires_in: 3599, token_type: 'Bearer' });
+      const claims = new URLSearchParams(init.body).get('assertion').split('.')[1];
+      const { iss } = JSON.parse(Buffer.from(claims, 'base64url').toString('utf8'));
+      const token = iss.startsWith('writer@') ? 'access-writer' : 'access-1';
+      return jsonResponse({ access_token: token, expires_in: 3599, token_type: 'Bearer' });
     }
     if (firestoreStatus) return jsonResponse({ error: { message: 'secret detail' } }, firestoreStatus);
     const { pathname, searchParams } = new URL(url);
@@ -309,18 +327,38 @@ function fakeGoogle({ users = ['uid-1'], tokenStatus, firestoreStatus } = {}) {
     if (path === 'users/uid-1/categories') {
       // 2 ページに分けて返す
       return searchParams.get('pageToken') === 'next'
-        ? jsonResponse({ documents: [doc('users/uid-1/categories/c2', { name: str('給料') })] })
-        : jsonResponse({ documents: [doc('users/uid-1/categories/c1', { name: str('食費') })], nextPageToken: 'next' });
+        ? jsonResponse({
+            documents: [
+              doc('users/uid-1/categories/c2', { name: str('給料'), type: str('income'), sortOrder: int(1) }),
+              doc('users/uid-1/categories/c3', { name: str('日用品'), type: str('expense'), sortOrder: int(1) }),
+            ],
+          })
+        : jsonResponse({
+            documents: [doc('users/uid-1/categories/c1', { name: str('食費'), type: str('expense'), sortOrder: int(2) })],
+            nextPageToken: 'next',
+          });
     }
     if (path === 'users/uid-1/paymentMethods') {
-      return jsonResponse({ documents: [doc('users/uid-1/paymentMethods/p1', { name: str('現金') })] });
+      return jsonResponse({
+        documents: [
+          doc('users/uid-1/paymentMethods/p1', { name: str('現金'), kind: str('cash'), sortOrder: int(1) }),
+          doc('users/uid-1/paymentMethods/p2', { name: str('PayPayカード'), kind: str('credit_card'), sortOrder: int(2) }),
+        ],
+      });
+    }
+    if (path.startsWith('users/uid-1/transactions/')) {
+      const stored = STORED[Number(/\/t(\d+)$/.exec(path)?.[1])];
+      return stored ? jsonResponse({ ...doc(path, stored), updateTime: STORED_AT }) : jsonResponse({}, 404);
+    }
+    if (pathname.endsWith('/documents:commit')) {
+      return onWrite ? onWrite() : jsonResponse({ writeResults: [{ updateTime: STORED_AT }], commitTime: STORED_AT });
     }
     if (path === 'users/uid-1:runQuery') {
       const { select, where } = JSON.parse(init.body).structuredQuery;
       const [from, to] = where.compositeFilter.filters.map((f) => f.fieldFilter.value.stringValue);
       const fields = select.fields.map((f) => f.fieldPath);
-      const rows = STORED.filter((t) => t.date.stringValue >= from && t.date.stringValue < to).map((t, i) => ({
-        document: doc(`users/uid-1/transactions/t${i}`, Object.fromEntries(fields.filter((f) => f in t).map((f) => [f, t[f]]))),
+      const rows = STORED.filter((t) => t.date.stringValue >= from && t.date.stringValue < to).map((t) => ({
+        document: doc(`users/uid-1/transactions/t${STORED.indexOf(t)}`, Object.fromEntries(fields.filter((f) => f in t).map((f) => [f, t[f]]))),
         readTime: '2026-12-11T00:00:00Z',
       }));
       return jsonResponse([...rows, { readTime: '2026-12-11T00:00:00Z' }]);
@@ -366,9 +404,9 @@ describe('個人用の家計簿 (Firestore) を読む', () => {
     const source = createFirestoreSource(SERVICE_ACCOUNT, { fetch: google.fetch });
     const transactions = await source.getTransactions('2026-11', '2026-11');
     assert.deepEqual(transactions, [
-      { date: '2026-11-03', type: 'expense', amount: 1200, category: '食費', paymentMethod: '現金', memo: 'ランチ' },
-      { date: '2026-11-25', type: 'income', amount: 215000, category: '給料', paymentMethod: '現金', memo: '' },
-      { date: '2026-11-30', type: 'expense', amount: 500, category: '(削除済み)', paymentMethod: '(削除済み)', memo: '' },
+      { id: 't1', date: '2026-11-03', type: 'expense', amount: 1200, category: '食費', paymentMethod: '現金', memo: 'ランチ' },
+      { id: 't2', date: '2026-11-25', type: 'income', amount: 215000, category: '給料', paymentMethod: '現金', memo: '' },
+      { id: 't3', date: '2026-11-30', type: 'expense', amount: 500, category: '(削除済み)', paymentMethod: '(削除済み)', memo: '' },
     ]);
 
     assertSignedAssertion(google.calls.find((call) => call.url === TOKEN_URL));
@@ -511,5 +549,253 @@ describe('個人用の家計簿 (Firestore) を読む', () => {
       { month: '2026-10', income: 0, expense: 800, balance: -800 },
       { month: '2026-11', income: 215000, expense: 1700, balance: 213300 },
     ]);
+  });
+});
+
+// ---------- 記録を追加・訂正する ----------
+
+describe('記録を追加・訂正する', () => {
+  // 日本時間では 2026-12-12 0:30
+  const now = () => new Date('2026-12-11T15:30:00Z');
+
+  const isWrite = (call) => call.url === `${DOCUMENTS}:commit?prettyPrint=false`;
+  const transactionName = (id) => doc(`users/uid-1/transactions/${id}`).name;
+
+  function setup(options) {
+    const google = fakeGoogle(options);
+    const source = createFirestoreSource(SERVICE_ACCOUNT, { writerKey: WRITER_ACCOUNT, fetch: google.fetch, now });
+    const tools = createTools(source, { now });
+    const run = (name, args = {}) => tools.find((tool) => tool.name === name).run(args);
+    const writes = () => google.calls.filter(isWrite).flatMap((call) => JSON.parse(call.init.body).writes);
+    return { google, run, writes };
+  }
+
+  const LUNCH = { type: 'expense', amount: 800, category: '食費', paymentMethod: '現金' };
+
+  test('書き込み用の鍵が登録されているときだけ、書き込みのツールを出す', async () => {
+    async function listTools(env) {
+      const call = async (method) => {
+        const request = new Request(`${ORIGIN}/mcp`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${TOKEN}` },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: {} }),
+        });
+        return (await (await worker.fetch(request, { ...ENV, ...env })).json()).result;
+      };
+      return { tools: (await call('tools/list')).tools, instructions: (await call('initialize')).instructions };
+    }
+
+    const writable = await listTools({ FIREBASE_SERVICE_ACCOUNT: SERVICE_ACCOUNT, FIREBASE_WRITER_SERVICE_ACCOUNT: WRITER_ACCOUNT });
+    assert.deepEqual(
+      writable.tools.map(({ name, annotations: a }) => [name, a.readOnlyHint, a.destructiveHint, a.idempotentHint]),
+      [
+        ['get_month_summary', true, false, true],
+        ['list_transactions', true, false, true],
+        ['get_monthly_trend', true, false, true],
+        ['list_entry_options', true, false, true],
+        ['add_transaction', false, false, false],
+        ['update_transaction', false, true, true],
+      ],
+    );
+    assert.match(writable.instructions, /add_transaction/);
+    assert.doesNotMatch(writable.instructions, /読むだけ/);
+
+    // 書き込み用の鍵を外すと、すぐに読むだけに戻る。読むための鍵が無いときも、書き込みはできない
+    for (const env of [
+      { FIREBASE_SERVICE_ACCOUNT: SERVICE_ACCOUNT },
+      { FIREBASE_SERVICE_ACCOUNT: SERVICE_ACCOUNT, FIREBASE_WRITER_SERVICE_ACCOUNT: ' ' },
+      { FIREBASE_WRITER_SERVICE_ACCOUNT: WRITER_ACCOUNT },
+    ]) {
+      const readOnly = await listTools(env);
+      assert.equal(readOnly.tools.length, 3);
+      assert.ok(readOnly.tools.every((tool) => tool.annotations.readOnlyHint));
+      assert.match(readOnly.instructions, /読むだけ/);
+    }
+  });
+
+  test('list_entry_options は、選べる名前をアプリと同じ並び順で返す', async () => {
+    const { run } = setup();
+    assert.deepEqual(await run('list_entry_options'), {
+      today: '2026-12-12',
+      expenseCategories: ['日用品', '食費'],
+      incomeCategories: ['給料'],
+      paymentMethods: [
+        { name: '現金', kind: '現金' },
+        { name: 'PayPayカード', kind: 'クレジットカード' },
+      ],
+    });
+  });
+
+  test('add_transaction は、アプリと同じ形で書き込み用の鍵を使って 1 件だけ書く', async () => {
+    const { google, run, writes } = setup();
+    // 全角・半角や大文字・小文字の違いは同じ名前とみなし、日付は省略すると日本時間の今日になる
+    const { added } = await run('add_transaction', { ...LUNCH, amount: '800', paymentMethod: 'ＰａｙＰａｙカード', memo: ' ランチ ' });
+    const { id, ...rest } = added;
+    assert.match(id, /^[0-9a-f-]{36}$/);
+    assert.deepEqual(rest, {
+      date: '2026-12-12',
+      type: 'expense',
+      amount: 800,
+      category: '食費',
+      paymentMethod: 'PayPayカード',
+      memo: 'ランチ',
+    });
+
+    assert.equal(writes().length, 1);
+    const [{ update, updateMask, currentDocument }] = writes();
+    assert.equal(update.name, transactionName(id));
+    assert.equal(updateMask, undefined);
+    assert.deepEqual(currentDocument, { exists: false });
+    assert.deepEqual(update.fields, {
+      type: str('expense'),
+      date: str('2026-12-12'),
+      amount: int(800),
+      categoryId: str('c1'),
+      paymentMethodId: str('p2'),
+      memo: str('ランチ'),
+      createdAt: str('2026-12-11T15:30:00.000Z'),
+      updatedAt: str('2026-12-11T15:30:00.000Z'),
+    });
+
+    // 書き込み用の鍵は書き込みにだけ、読むための鍵は読むのにだけ使う
+    for (const call of google.calls.filter((c) => c.url !== TOKEN_URL)) {
+      const expected = isWrite(call) ? 'Bearer access-writer' : 'Bearer access-1';
+      assert.equal(call.init.headers.Authorization, expected, call.url);
+    }
+  });
+
+  test('add_transaction は、メモが無ければ項目ごと書かない', async () => {
+    const { run, writes } = setup();
+    await run('add_transaction', { ...LUNCH, memo: '  ' });
+    assert.equal('memo' in writes()[0].update.fields, false);
+  });
+
+  test('add_transaction は、足りない・正しくない値では書かず、選べる名前を伝える', async () => {
+    const cases = [
+      [{ type: undefined }, /type/],
+      [{ type: 'transfer' }, /income/],
+      [{ amount: undefined }, /amount/],
+      [{ amount: 0 }, /整数/],
+      [{ amount: -100 }, /整数/],
+      [{ amount: 100.5 }, /整数/],
+      [{ amount: 1_000_000_000_001 }, /整数/],
+      [{ date: '2026-02-30' }, /実際にある日付/],
+      [{ date: '2026/12/01' }, /実際にある日付/],
+      [{ memo: 'あ'.repeat(1001) }, /1000 文字/],
+      [{ category: undefined }, /選べる名前: 日用品、食費/],
+      [{ category: '食' }, /「食」.*選べる名前: 日用品、食費/],
+      [{ category: '給料' }, /支出のカテゴリはありません/],
+      [{ type: 'income' }, /収入のカテゴリはありません.*給料/],
+      [{ paymentMethod: undefined }, /選べる名前: 現金、PayPayカード/],
+      [{ paymentMethod: 'PayPay' }, /選べる名前: 現金、PayPayカード/],
+      [{ allowDuplicate: 'yes' }, /true か false/],
+    ];
+    const { run, writes } = setup();
+    for (const [args, message] of cases) {
+      await rejectsWithToolError(run('add_transaction', { ...LUNCH, ...args }), message);
+    }
+    assert.equal(writes().length, 0);
+  });
+
+  test('add_transaction は、まったく同じ記録があれば、確かめたと言われるまで追加しない', async () => {
+    const { run, writes } = setup();
+    const same = { type: 'expense', date: '2026-11-03', amount: 1200, category: '食費', paymentMethod: '現金', memo: 'ランチ' };
+    await rejectsWithToolError(run('add_transaction', same), /既にある.*t1.*allowDuplicate/);
+    assert.equal(writes().length, 0);
+    await run('add_transaction', { ...same, allowDuplicate: true });
+    await run('add_transaction', { ...same, memo: 'カフェ' });
+    assert.equal(writes().length, 2);
+  });
+
+  test('update_transaction は、変わる項目だけを、読んだときのままなら書き換える', async () => {
+    const { run, writes } = setup();
+    const { before, after } = await run('update_transaction', { id: 't1', amount: 1300, category: '日用品', paymentMethod: '現金', memo: '' });
+    assert.deepEqual(before, {
+      id: 't1',
+      date: '2026-11-03',
+      type: 'expense',
+      amount: 1200,
+      category: '食費',
+      paymentMethod: '現金',
+      memo: 'ランチ',
+    });
+    assert.deepEqual(after, { ...before, amount: 1300, category: '日用品', memo: '' });
+
+    assert.equal(writes().length, 1);
+    const [{ update, updateMask, currentDocument }] = writes();
+    assert.equal(update.name, transactionName('t1'));
+    assert.deepEqual(currentDocument, { updateTime: STORED_AT });
+    // メモは書き換える項目に入れて値を渡さない (項目ごと消える)。支払い方法は同じなので入れない
+    assert.deepEqual([...updateMask.fieldPaths].sort(), ['amount', 'categoryId', 'memo', 'updatedAt']);
+    assert.deepEqual(update.fields, {
+      amount: int(1300),
+      categoryId: str('c3'),
+      updatedAt: str('2026-12-11T15:30:00.000Z'),
+    });
+  });
+
+  test('update_transaction は、変わるところが無ければ書かない', async () => {
+    const { run, writes } = setup();
+    const result = await run('update_transaction', { id: 't1', amount: 1200, memo: 'ランチ' });
+    assert.match(result.message, /変更しませんでした/);
+    assert.equal(result.transaction.id, 't1');
+    assert.equal(writes().length, 0);
+  });
+
+  test('update_transaction は、支払月を変えたカードの記録の日付と支払い方法を変えない', async () => {
+    const { run, writes } = setup();
+    for (const args of [{ date: '2026-12-09' }, { paymentMethod: '現金', amount: 1 }]) {
+      await rejectsWithToolError(run('update_transaction', { id: 't6', ...args }), /支払月.*アプリ/);
+    }
+    assert.equal(writes().length, 0);
+    const { after } = await run('update_transaction', { id: 't6', amount: 4200, date: '2026-12-10' });
+    assert.equal(after.amount, 4200);
+  });
+
+  test('update_transaction は、無い記録・ほかの場所を指す ID・正しくない値では書かない', async () => {
+    const { google, run, writes } = setup();
+    await rejectsWithToolError(run('update_transaction', { id: 'nothing', amount: 1 }), /その ID の記録はありません/);
+    await rejectsWithToolError(run('update_transaction', { id: 't1' }), /変える項目/);
+    await rejectsWithToolError(run('update_transaction', { id: 't1', category: '給料' }), /支出のカテゴリはありません/);
+    google.calls.length = 0;
+    for (const id of [undefined, '', 1, '.', '..', '../categories/c1', 't1/x/y', 'あ'.repeat(65)]) {
+      await rejectsWithToolError(run('update_transaction', { id, amount: 1 }), /ID/);
+    }
+    assert.equal(google.calls.length, 0);
+
+    // ? や # などは、場所の区切りにならないよう変換して送る
+    await rejectsWithToolError(run('update_transaction', { id: 't1?x=1#y', amount: 1 }), /その ID の記録はありません/);
+    assert.ok(google.calls.some((call) => call.url.includes('/transactions/t1%3Fx%3D1%23y?')));
+    assert.equal(writes().length, 0);
+  });
+
+  test('書き込みが届いたか分からないときは、送り直す前に確かめるよう伝える', async () => {
+    const cases = [
+      [() => Promise.reject(new TypeError('fetch failed')), /list_transactions で確かめて/],
+      [() => jsonResponse({ error: { message: 'secret detail' } }, 503), /list_transactions で確かめて/],
+      [() => jsonResponse({ error: { message: 'secret detail' } }, 403), /応答 403.*Cloud Datastore ユーザー/],
+    ];
+    for (const [onWrite, message] of cases) {
+      const { run, writes } = setup({ onWrite });
+      await rejectsWithToolError(run('add_transaction', LUNCH), message);
+      assert.equal(writes().length, 1, '自動では送り直さない');
+    }
+    const conflict = () => jsonResponse({ error: { status: 'FAILED_PRECONDITION', message: 'secret detail' } }, 400);
+    await rejectsWithToolError(setup({ onWrite: conflict }).run('update_transaction', { id: 't1', amount: 1 }), /ほかで変更/);
+  });
+
+  test('書き込み用の鍵が別のプロジェクトのもの・壊れているときは、読めるが書けない', async () => {
+    const otherProject = JSON.stringify({ ...JSON.parse(WRITER_ACCOUNT), project_id: 'other-project' });
+    for (const [writerKey, message] of [
+      [otherProject, /FIREBASE_WRITER_SERVICE_ACCOUNT.*別のプロジェクト/],
+      ['{', /FIREBASE_WRITER_SERVICE_ACCOUNT.*JSON/],
+    ]) {
+      const google = fakeGoogle();
+      const source = createFirestoreSource(SERVICE_ACCOUNT, { writerKey, fetch: google.fetch, now });
+      const tools = createTools(source, { now });
+      await rejectsWithToolError(tools.find((tool) => tool.name === 'add_transaction').run(LUNCH), message);
+      assert.equal(google.calls.filter(isWrite).length, 0);
+      assert.equal((await source.getTransactions('2026-11', '2026-11')).length, 3);
+    }
   });
 });

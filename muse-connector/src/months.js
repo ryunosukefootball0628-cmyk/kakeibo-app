@@ -12,6 +12,13 @@ export function currentMonthJst(now) {
   return todayJst(now).slice(0, 7);
 }
 
+/** YYYY-MM-DD の形で、実際にある日付か (2026-02-30 などは false) */
+export function isRealDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 /** YYYY-MM を n か月ずらす (n は負でもよい) */
 export function addMonths(month, n) {
   const [year, monthNumber] = month.split('-').map(Number);

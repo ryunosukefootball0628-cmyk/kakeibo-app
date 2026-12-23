@@ -1,4 +1,4 @@
-// AI エージェント (Muse など) が家計簿を読むための MCP サーバー (Cloudflare Workers) の設定。
+// AI エージェント (Muse など) が家計簿を読み書きするための MCP サーバー (Cloudflare Workers) の設定。
 // 手元で動かす: npm run muse:dev / 公開: npm run muse:deploy
 {
   "name": "kakeibo-muse",
