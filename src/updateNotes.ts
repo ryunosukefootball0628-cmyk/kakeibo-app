@@ -22,7 +22,7 @@ export interface UpdateNote {
 const AI_CONNECTOR_NOTES: UpdateNote[] = [
   {
     id: 9,
-    date: '2026-12-23',
+    date: '2026-12-24',
     items: [
       'メニューの「管理」に「AI 連携」を追加しました。Claude（Duet を含む）や Muse などの AI とつなぐと、「先月の食費はいくら?」と聞いたり、「ランチ 800 円を現金で記録して」と頼んだりできます。つなぐかどうかは自分で選べ、いつでも解除できます。',
     ],

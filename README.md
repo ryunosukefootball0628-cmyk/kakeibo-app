@@ -175,7 +175,7 @@ GitHub Pages（以前の配信先）には、移転案内のページ（[moved/i
 このサーバーは、だれの記録でも読める管理者の鍵（サービスアカウント）を持ちません。つないだ本人の権限で Firestore を読み書きするので、ほかの人の記録にはデータベースのルールで届きません。詳しくは [docs/DESIGN.md](docs/DESIGN.md) の「AI 連携」に書いています。
 
 1. 自分のプロジェクトで動かす場合は、[muse-connector/wrangler.general.jsonc](muse-connector/wrangler.general.jsonc) の `FIREBASE_PROJECT_ID` と `APP_ORIGINS`（アプリのアドレス）を書き換える
-2. Cloudflare にログインし、サーバーを公開する。データベース（D1）も一緒に作られ、その ID が `wrangler.general.jsonc` に書き足される（秘密の値ではないので、コミットしておく）
+2. Cloudflare にログインし、サーバーを公開する。データベース（D1）も一緒に作られる。次からは `kakeibo-ai` という名前で同じデータベースが使われる
 
    ```bash
    npx -y wrangler@4.173.0 login
