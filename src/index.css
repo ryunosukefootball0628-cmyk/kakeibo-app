@@ -886,6 +886,33 @@ tr.moved-out td.amount {
   text-decoration: line-through;
 }
 
+/* ---------- カテゴリ別集計 (src/features/reports/CategoryReportPage.tsx) ---------- */
+
+/* 押すとカテゴリの内訳を開く行 */
+.category-row {
+  cursor: pointer;
+}
+
+.category-row.selected,
+.category-row.selected:hover {
+  background: var(--accent-weak);
+}
+
+.category-button,
+.category-button:hover {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+/* 長いメモは折り返し、スマホでも表が横にはみ出さないようにする */
+td.category-item {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 /* ---------- 口座残高 ---------- */
 
 .balance-stats {

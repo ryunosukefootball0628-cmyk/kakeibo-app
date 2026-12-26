@@ -37,6 +37,13 @@ const AI_CONNECTOR_NOTES: UpdateNote[] = [
 ];
 
 export const UPDATE_NOTES: UpdateNote[] = [
+  {
+    id: 11,
+    date: '2026-12-27',
+    items: [
+      '「カテゴリ別集計」で、カテゴリの内訳を確認できるようになりました。表の行か円グラフを押すと、その月にそのカテゴリで記録した取引が下に並びます。金額が大きい順にも並べ替えられ、日付を押すと取引を編集できます。',
+    ],
+  },
   ...(isAiConnectorAvailable ? AI_CONNECTOR_NOTES : []),
   {
     id: 8,

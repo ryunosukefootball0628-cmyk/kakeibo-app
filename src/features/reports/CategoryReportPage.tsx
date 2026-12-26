@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Bar,
   BarChart,
@@ -14,23 +15,38 @@ import {
 } from 'recharts';
 import { axisTick, tooltipStyle } from '../../components/chartTheme';
 import MonthSelector from '../../components/MonthSelector';
-import { useCategories, useLookup, useTransactionsBetween } from '../../hooks/useData';
+import {
+  useCategories,
+  useLookup,
+  usePaymentMethods,
+  useTransactionsResult,
+} from '../../hooks/useData';
 import type { TransactionType } from '../../types';
 import {
   addMonths,
-  currentYearMonth,
   monthRange,
   recentYearMonths,
+  yearMonthOrCurrent,
 } from '../../utils/date';
 import { formatYen } from '../../utils/money';
+import CategoryDetails from './CategoryDetails';
 
 const TREND_MONTHS = 6;
 
+/** 画面の表示状態を表す URL のクエリ */
+function reportQuery(month: string, type: TransactionType, categoryId?: string) {
+  return new URLSearchParams({ month, type, ...(categoryId && { category: categoryId }) });
+}
+
 export default function CategoryReportPage() {
-  const [yearMonth, setYearMonth] = useState(currentYearMonth());
-  const [type, setType] = useState<TransactionType>('expense');
+  // 内訳から取引を編集して戻ったときに同じ内訳を開けるよう、表示状態は URL に持たせる
+  const [searchParams, setSearchParams] = useSearchParams();
+  const yearMonth = yearMonthOrCurrent(searchParams.get('month'));
+  const type: TransactionType = searchParams.get('type') === 'income' ? 'income' : 'expense';
+  const categoryParam = searchParams.get('category');
   const categories = useCategories();
   const categoryById = useLookup(categories);
+  const methodById = useLookup(usePaymentMethods());
 
   const range = useMemo(
     () => ({
@@ -39,7 +55,7 @@ export default function CategoryReportPage() {
     }),
     [yearMonth],
   );
-  const transactions = useTransactionsBetween(range.start, range.end);
+  const { items: transactions, loading } = useTransactionsResult(range);
 
   const monthTransactions = useMemo(
     () => transactions.filter((t) => t.date.startsWith(yearMonth) && t.type === type),
@@ -55,6 +71,7 @@ export default function CategoryReportPage() {
     }
     return [...totals.entries()]
       .map(([categoryId, value]) => ({
+        categoryId,
         name: categoryById.get(categoryId)?.name ?? '(削除済み)',
         color: categoryById.get(categoryId)?.color ?? '#8a8a85',
         value,
@@ -79,18 +96,66 @@ export default function CategoryReportPage() {
     [transactions, yearMonth],
   );
 
+  // 月を切り替えてもカテゴリは選んだままにし、その月に取引が無ければ「ありません」と出す
+  const selected = useMemo(() => {
+    if (!categoryParam) return undefined;
+    const row = breakdown.find((r) => r.categoryId === categoryParam);
+    if (row) return row;
+    const category = categoryById.get(categoryParam);
+    return category?.type === type
+      ? { categoryId: category.id, name: category.name, color: category.color }
+      : undefined;
+  }, [categoryParam, breakdown, categoryById, type]);
+  const selectedId = selected?.categoryId;
+  const selectedTransactions = useMemo(
+    () => monthTransactions.filter((t) => t.categoryId === selectedId),
+    [monthTransactions, selectedId],
+  );
+
+  const show = (month: string, nextType: TransactionType, categoryId?: string) => {
+    // 切り替えるたびに履歴が積まれると「戻る」で画面を抜けにくいため置き換える
+    setSearchParams(reportQuery(month, nextType, categoryId), { replace: true });
+  };
+
+  // 内訳は一覧の下に開くので、カテゴリを選んだときと編集から戻ったときは見える位置まで動かす。
+  // 月の切り替えでは、続けて押せるように動かさない
+  const details = useRef<HTMLElement>(null);
+  const scrollToDetails = useRef(categoryParam !== null);
+  useEffect(() => {
+    if (!scrollToDetails.current || loading || !details.current) return;
+    scrollToDetails.current = false;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    details.current.scrollIntoView({
+      block: 'nearest',
+      behavior: reduceMotion ? 'auto' : 'smooth',
+    });
+  }, [selectedId, loading]);
+
+  /** もう一度押したら閉じる */
+  const toggleCategory = (categoryId: string) => {
+    const opens = categoryId !== selectedId;
+    scrollToDetails.current = opens;
+    show(yearMonth, type, opens ? categoryId : undefined);
+  };
+
   return (
     <>
       <h1>カテゴリ別集計</h1>
-      <MonthSelector value={yearMonth} onChange={setYearMonth} />
+      <MonthSelector value={yearMonth} onChange={(ym) => show(ym, type, selectedId)} />
 
       <div className="card">
         <div className="spread">
           <div className="type-toggle" style={{ maxWidth: '12rem' }}>
-            <button aria-pressed={type === 'expense'} onClick={() => setType('expense')}>
+            <button
+              aria-pressed={type === 'expense'}
+              onClick={() => show(yearMonth, 'expense')}
+            >
               支出
             </button>
-            <button aria-pressed={type === 'income'} onClick={() => setType('income')}>
+            <button
+              aria-pressed={type === 'income'}
+              onClick={() => show(yearMonth, 'income')}
+            >
               収入
             </button>
           </div>
@@ -121,16 +186,26 @@ export default function CategoryReportPage() {
                     innerRadius="45%"
                     outerRadius="75%"
                     paddingAngle={2}
+                    cursor="pointer"
+                    onClick={(_, index) => toggleCategory(breakdown[index].categoryId)}
                   >
                     {breakdown.map((entry) => (
-                      <Cell key={entry.name} fill={entry.color} stroke="var(--surface)" />
+                      <Cell
+                        key={entry.categoryId}
+                        fill={entry.color}
+                        fillOpacity={selectedId && selectedId !== entry.categoryId ? 0.35 : 1}
+                        stroke="var(--surface)"
+                      />
                     ))}
                   </Pie>
                   <Tooltip
                     contentStyle={tooltipStyle}
                     formatter={(value) => formatYen(Number(value))}
                   />
-                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  <Legend
+                    wrapperStyle={{ fontSize: 12, cursor: 'pointer' }}
+                    onClick={(_, index) => toggleCategory(breakdown[index].categoryId)}
+                  />
                 </PieChart>
               </ResponsiveContainer>
             </div>
@@ -138,6 +213,7 @@ export default function CategoryReportPage() {
 
           <div className="card">
             <h2>内訳</h2>
+            <p className="muted">カテゴリを押すと、この月の取引を下に表示します。</p>
             <div className="table-wrap">
               <table>
                 <thead>
@@ -149,10 +225,21 @@ export default function CategoryReportPage() {
                 </thead>
                 <tbody>
                   {breakdown.map((row) => (
-                    <tr key={row.name}>
+                    // 行のどこを押しても開く。キーボードでは中のボタンから操作する
+                    <tr
+                      key={row.categoryId}
+                      className={`category-row${row.categoryId === selectedId ? ' selected' : ''}`}
+                      onClick={() => toggleCategory(row.categoryId)}
+                    >
                       <td>
                         <span className="swatch" style={{ background: row.color }} />
-                        {row.name}
+                        <button
+                          type="button"
+                          className="category-button"
+                          aria-expanded={row.categoryId === selectedId}
+                        >
+                          {row.name}
+                        </button>
                       </td>
                       <td className="amount">{formatYen(row.value)}</td>
                       <td className="amount muted">
@@ -165,6 +252,19 @@ export default function CategoryReportPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {selected && (
+        <CategoryDetails
+          cardRef={details}
+          name={selected.name}
+          color={selected.color}
+          transactions={selectedTransactions}
+          monthTotal={total}
+          methodById={methodById}
+          returnTo={`/reports/category?${reportQuery(yearMonth, type, selectedId)}`}
+          onClose={() => show(yearMonth, type)}
+        />
       )}
 
       <div className="card">
