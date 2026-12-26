@@ -21,6 +21,13 @@ export interface UpdateNote {
 /** AI 連携のサーバーが無いアプリ (個人用など) では、使えない機能を知らせない */
 const AI_CONNECTOR_NOTES: UpdateNote[] = [
   {
+    id: 10,
+    date: '2026-12-27',
+    items: [
+      '「AI 連携」の、Claude への登録の手順を書き直しました。iPhone の Claude アプリからは登録できないので、ブラウザで claude.ai を開いて登録してください。登録したあとは、スマホの Claude アプリや Duet からも使えます。うまくつながらなかった方は、新しい手順でもう一度お試しください。',
+    ],
+  },
+  {
     id: 9,
     date: '2026-12-24',
     items: [

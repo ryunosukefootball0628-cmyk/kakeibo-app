@@ -62,7 +62,45 @@ function CopyField({ label, value }: { label: string; value: string }) {
   );
 }
 
+/**
+ * Claude への登録の手順。iPhone の Claude アプリでは、カスタムコネクタの追加画面にアドレスと名前の欄しか無く、
+ * 合言葉を登録できない (2026-12 に確認)。追加はブラウザの claude.ai でしてもらう
+ */
+function ClaudeSetupSteps({ token }: { token: string }) {
+  return (
+    <>
+      <p>
+        1. <strong>ブラウザで claude.ai を開き</strong>、ふだん Claude（Duet）で使っているアカウントでログインします。iPhone の
+        Claude アプリには合言葉を入れる欄が無いので、アプリからは登録できません。
+      </p>
+      <p>2. 「カスタマイズ」→「コネクタ」でカスタムコネクタを追加し、サーバーのアドレスを貼り付けて進みます。</p>
+      <CopyField label="サーバーのアドレス" value={MCP_URL} />
+      <p>
+        3. サインイン方法（認証）で「API key」を選んで合言葉を貼り付け、「Send as」は「Authorization: Bearer」にして追加します。
+        <strong>チャットの文には書かないでください。</strong>
+      </p>
+      <CopyField label="合言葉" value={token} />
+      <p>
+        4. 「今月の支出を教えて」のように聞いて、家計簿の記録が返ってくればつながっています。登録したあとは、スマホの Claude
+        アプリや Duet からも使えます。
+      </p>
+      <details className="pay-details">
+        <summary>つながらないとき</summary>
+        <ul className="plain-notes">
+          <li>
+            「サインインサービスに登録できませんでした」と出たときは、合言葉が登録されていません。Claude
+            でそのコネクタを削除し、ブラウザの claude.ai で追加し直してください。追加したあとに、合言葉だけを足すことはできません。
+          </li>
+          <li>「API key」が見つからないときは、パソコンのブラウザでお試しください。</li>
+          <li>Claude の無料プランで追加できるカスタムコネクタは 1 つまでです。ほかのものを追加してあると、家計簿は追加できません。</li>
+        </ul>
+      </details>
+    </>
+  );
+}
+
 function SetupSteps({ service, token }: { service: Service; token: string }) {
+  if (service === 'claude') return <ClaudeSetupSteps token={token} />;
   if (service === 'muse') {
     return (
       <>
@@ -78,16 +116,10 @@ function SetupSteps({ service, token }: { service: Service; token: string }) {
   }
   return (
     <>
-      <p>
-        {service === 'claude'
-          ? '1. Claude の「カスタマイズ」→「コネクタ」でカスタムコネクタを追加し、サーバーのアドレスを貼り付けます。'
-          : '1. お使いの AI の設定で、MCP サーバー（Streamable HTTP）を追加し、サーバーのアドレスを貼り付けます。'}
-      </p>
+      <p>1. お使いの AI の設定で、MCP サーバー（Streamable HTTP）を追加し、サーバーのアドレスを貼り付けます。</p>
       <CopyField label="サーバーのアドレス" value={MCP_URL} />
       <p>
-        {service === 'claude'
-          ? '2. 認証で「API key」を選んで合言葉を貼り付け、「Send as」は「Authorization: Bearer」にします。'
-          : '2. 認証は Bearer トークンにし、合言葉を貼り付けます。'}
+        2. 認証は Bearer トークンにし、合言葉を貼り付けます。
         <strong>チャットの文には書かないでください。</strong>
       </p>
       <CopyField label="合言葉" value={token} />
@@ -231,6 +263,20 @@ export default function AiConnectPage() {
                 <span>読み取りだけ</span>
               </label>
             </fieldset>
+            {service === 'claude' && (
+              <div className="notice" style={{ margin: '1rem 0 0' }}>
+                <ul className="plain-notes">
+                  <li>
+                    登録は、<strong>ブラウザで開いた claude.ai</strong> で行います。iPhone の Claude
+                    アプリからは登録できません。合言葉を貼り付けられるよう、この画面も登録に使う端末で開いてください。
+                  </li>
+                  <li>
+                    会社などの Team・Enterprise
+                    プランには登録しないでください。合言葉がメンバーで共有され、ほかの人もあなたの記録を使えるようになります。
+                  </li>
+                </ul>
+              </div>
+            )}
             <button className="primary" type="submit" disabled={busy || !name.trim()} style={{ marginTop: '1rem' }}>
               {busy ? '準備中…' : '合言葉を作る'}
             </button>
@@ -273,6 +319,11 @@ export default function AiConnectPage() {
               </tbody>
             </table>
           </div>
+        )}
+        {!created && connections?.some((connection) => !connection.lastUsedAt) && (
+          <p className="muted">
+            「まだ使っていません」のままなら、AI への登録が終わっていないかもしれません。合言葉はもう一度表示できないので、解除してから、新しくつなぎ直してください。
+          </p>
         )}
       </div>
     </>
