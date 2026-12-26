@@ -117,8 +117,8 @@ export default function CategoryReportPage() {
     setSearchParams(reportQuery(month, nextType, categoryId), { replace: true });
   };
 
-  // 内訳は一覧の下に開くので、カテゴリを選んだときと編集から戻ったときは見える位置まで動かす。
-  // 月の切り替えでは、続けて押せるように動かさない
+  // 内訳は一覧の下に開くので、表でカテゴリを選んだときと編集から戻ったときは見える位置まで動かす。
+  // 構成比 (円グラフと凡例) と月の切り替えでは、続けて押して見比べられるように動かさない
   const details = useRef<HTMLElement>(null);
   const scrollToDetails = useRef(categoryParam !== null);
   useEffect(() => {
@@ -131,10 +131,10 @@ export default function CategoryReportPage() {
     });
   }, [selectedId, loading]);
 
-  /** もう一度押したら閉じる */
-  const toggleCategory = (categoryId: string) => {
+  /** もう一度押したら閉じる。scroll は、開いた内訳が見える位置まで画面を動かすか */
+  const toggleCategory = (categoryId: string, scroll: boolean) => {
     const opens = categoryId !== selectedId;
-    scrollToDetails.current = opens;
+    scrollToDetails.current = opens && scroll;
     show(yearMonth, type, opens ? categoryId : undefined);
   };
 
@@ -187,7 +187,7 @@ export default function CategoryReportPage() {
                     outerRadius="75%"
                     paddingAngle={2}
                     cursor="pointer"
-                    onClick={(_, index) => toggleCategory(breakdown[index].categoryId)}
+                    onClick={(_, index) => toggleCategory(breakdown[index].categoryId, false)}
                   >
                     {breakdown.map((entry) => (
                       <Cell
@@ -204,7 +204,7 @@ export default function CategoryReportPage() {
                   />
                   <Legend
                     wrapperStyle={{ fontSize: 12, cursor: 'pointer' }}
-                    onClick={(_, index) => toggleCategory(breakdown[index].categoryId)}
+                    onClick={(_, index) => toggleCategory(breakdown[index].categoryId, false)}
                   />
                 </PieChart>
               </ResponsiveContainer>
@@ -229,7 +229,7 @@ export default function CategoryReportPage() {
                     <tr
                       key={row.categoryId}
                       className={`category-row${row.categoryId === selectedId ? ' selected' : ''}`}
-                      onClick={() => toggleCategory(row.categoryId)}
+                      onClick={() => toggleCategory(row.categoryId, true)}
                     >
                       <td>
                         <span className="swatch" style={{ background: row.color }} />
