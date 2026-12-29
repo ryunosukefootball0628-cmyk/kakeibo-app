@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -57,7 +57,7 @@ jobs:
           fi
           npm run build
       # サービスアカウントの鍵を渡すので、中で使う firebase-tools の版も固定する (既定は latest)
-      - uses: FirebaseExtended/action-hosting-deploy@500ac625ca2dd40cbd15f7659af953801858032a # v0.11.0
+      - uses: FirebaseExtended/action-hosting-deploy@29553fc0f0df023a63adbadd02d89f8e4011932a # v0.12.0
         with:
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KAKEIBO_APP_EA14F }}
           projectId: ${{ vars.FIREBASE_PROJECT_ID }}
@@ -83,7 +83,7 @@ jobs:
         env:
           APP_URL: https://${{ vars.FIREBASE_AUTH_DOMAIN }}/
         run: sed -i "s#__APP_URL__#${APP_URL}#g" moved/index.html
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: moved
       - id: deployment
